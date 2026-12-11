@@ -7,3 +7,6 @@ out
 next-env.d.ts
 public/data/manifest.json
 .vercel
+
+# internal generators (query internal DB) — never published
+scripts/private/

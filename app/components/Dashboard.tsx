@@ -15,6 +15,10 @@ import SourcesTable, { type Filters } from "./SourcesTable";
 import CountryDrawer from "./CountryDrawer";
 import DomainMatrix from "./DomainMatrix";
 import ApiCallout from "./ApiCallout";
+import depth from "@/lib/atlas-depth.json";
+import AtlasDrawer from "./AtlasDrawer";
+import type { AtlasData } from "@/lib/atlas-types";
+import type { CountryStats } from "@/lib/types";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false, loading: () => <MapPlaceholder /> });
 
@@ -50,10 +54,35 @@ function formatNumber(n: number, lang: Lang): string {
   return n.toLocaleString(lang === "fr" ? "fr-FR" : "en-US");
 }
 
-export default function Dashboard({ data, isolated = false }: { data: DashboardData; isolated?: boolean }) {
+export default function Dashboard({
+  data,
+  isolated = false,
+  atlas,
+}: {
+  data: DashboardData;
+  isolated?: boolean;
+  atlas?: AtlasData;
+}) {
   const [lang, setLang] = useState<Lang>("en");
   const [drawer, setDrawer] = useState<string | null>(null);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+
+  // Atlas mode: each jurisdiction sized by regulations, from live data (atlas-countries.json).
+  const atlasMode = isolated && !!atlas;
+  const mapCountries = useMemo<CountryStats[]>(
+    () =>
+      atlasMode
+        ? atlas!.countries
+            .filter((c) => c.authorities.length > 0)
+            .map((c) => ({ ...c, total: c.authorities.length, byStatus: {}, byGroup: {} }) as unknown as CountryStats)
+            .sort((x, y) => y.total - x.total)
+        : data.countries,
+    [atlasMode, atlas, data.countries]
+  );
+  const atlasCountry = useMemo(
+    () => (atlasMode && drawer ? atlas!.countries.find((c) => c.code === drawer) ?? null : null),
+    [atlasMode, atlas, drawer]
+  );
 
   const drawerCountry = useMemo(
     () => (drawer ? data.countries.find((c) => c.code === drawer) ?? null : null),
@@ -90,9 +119,20 @@ export default function Dashboard({ data, isolated = false }: { data: DashboardD
               <span className="italic text-c-brand">{STRINGS.heroTitleB[lang]}</span>
             </h1>
             <p className="mt-2 text-sm text-c-text-muted md:text-[15px]">
-              {STRINGS.heroSubtitleClean[lang]}
+              {isolated
+                ? lang === "fr"
+                  ? "Le droit qui s'applique à vos produits, dans 106 pays : textes officiels, obligations, codes produits, substances et autorités, vérifiés à la source."
+                  : "The law that applies to your products in 106 countries: official texts, obligations, product codes, substances and authorities, verified at source."
+                : STRINGS.heroSubtitleClean[lang]}
             </p>
           </div>
+          {isolated ? (
+            <div className="flex flex-wrap items-end gap-x-8 gap-y-2">
+              <Kpi value={depth.headline.countries} label={lang === "fr" ? "pays" : "countries"} format={(n) => formatNumber(n, lang)} />
+              <Kpi value={depth.headline.regulations} label={lang === "fr" ? "réglementations" : "regulations"} format={(n) => formatNumber(n, lang)} accent />
+              <Kpi value={depth.headline.authorities} label={lang === "fr" ? "autorités réglementaires" : "regulatory authorities"} format={(n) => formatNumber(n, lang)} accent />
+            </div>
+          ) : (
           <div className="flex flex-wrap items-end gap-x-8 gap-y-2">
             <Kpi
               value={NUMBERS.legalDocuments}
@@ -103,28 +143,41 @@ export default function Dashboard({ data, isolated = false }: { data: DashboardD
             <Kpi value={data.stats.totalSources} label={STRINGS.heroKpiSources[lang]} format={(n) => formatNumber(n, lang)} />
             <Kpi value={data.stats.totalCountries} label={STRINGS.heroKpiCountries[lang]} format={(n) => formatNumber(n, lang)} />
           </div>
+          )}
         </section>
 
         {/* The map is the first thing the visitor sees, full width */}
         <section className="grid gap-4 lg:grid-cols-[1fr_320px]">
           <div className="h-[520px] lg:h-[600px]">
             <MapView
-              countries={data.countries}
+              countries={mapCountries}
+              totalLabel={
+                atlasMode
+                  ? (n) => `${formatNumber(n, lang)} ${lang === "fr" ? "autorités réglementaires" : "regulatory authorities"}`
+                  : undefined
+              }
               selected={drawer}
               onSelect={setDrawer}
               lang={lang}
               groupFilter={(filters.group || null) as DomainGroup | null}
+              clean={isolated}
             />
           </div>
           <aside className="rounded-2xl border border-c-border bg-c-surface p-4">
             <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-c-text-subtle">
               {STRINGS.totalCountries[lang]}
             </h3>
-            <p className="mt-0.5 text-xs text-c-text-muted">
-              {STRINGS.heroVolumeNote[lang]}
-            </p>
+            {isolated ? (
+              <p className="mt-0.5 text-xs text-c-text-muted">
+                {lang === "fr" ? "autorités réglementaires suivies" : "regulatory authorities monitored"}
+              </p>
+            ) : (
+              <p className="mt-0.5 text-xs text-c-text-muted">
+                {STRINGS.heroVolumeNote[lang]}
+              </p>
+            )}
             <ul className="mt-3 max-h-[480px] space-y-1 overflow-y-auto scrollbar-thin pr-1">
-              {data.countries.slice(0, 30).map((c) => {
+              {(atlasMode ? mapCountries : data.countries.slice(0, 30)).map((c) => {
                 const completion = Math.round(c.completion * 100);
                 return (
                   <li key={c.code}>
@@ -140,9 +193,11 @@ export default function Dashboard({ data, isolated = false }: { data: DashboardD
                         <span className="truncate text-sm font-medium">{c.name}</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-2">
-                        <span className="text-[10px] tabular-nums text-c-text-subtle">{completion}%</span>
+                        {isolated ? null : (
+                          <span className="text-[10px] tabular-nums text-c-text-subtle">{completion}%</span>
+                        )}
                         <span className="rounded-md bg-c-surface-2 px-1.5 py-0.5 text-xs font-semibold tabular-nums">
-                          {c.total}
+                          {atlasMode ? formatNumber(c.total, lang) : c.total}
                         </span>
                       </span>
                     </button>
@@ -153,6 +208,8 @@ export default function Dashboard({ data, isolated = false }: { data: DashboardD
           </aside>
         </section>
 
+        {isolated ? null : (
+        <>
         <section className="mt-10">
           <StatsHeader stats={data.stats} lang={lang} />
         </section>
@@ -179,13 +236,17 @@ export default function Dashboard({ data, isolated = false }: { data: DashboardD
           onFiltersChange={setFilters}
           onCountrySelect={setDrawer}
         />
+        </>
+        )}
 
         {isolated ? null : <ApiCallout lang={lang} />}
 
         <footer className="mt-12 border-t border-c-border pt-6 text-xs text-c-text-subtle">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span>
-              {STRINGS.generatedAt[lang]} {generated} · {STRINGS.classifierBadge[lang]}
+              {atlasMode
+                ? `${STRINGS.generatedAt[lang]} ${new Date(atlas!.as_of).toLocaleDateString(lang === "fr" ? "fr-FR" : "en-US", { year: "numeric", month: "long", day: "numeric" })}`
+                : `${STRINGS.generatedAt[lang]} ${generated} · ${STRINGS.classifierBadge[lang]}`}
             </span>
             <span className="flex flex-wrap items-center gap-x-2">
               <a href="https://cleolabs.co" target="_blank" rel="noopener noreferrer" className="text-c-text-muted hover:text-c-brand">
@@ -200,7 +261,11 @@ export default function Dashboard({ data, isolated = false }: { data: DashboardD
         </footer>
       </main>
 
-      <CountryDrawer country={drawerCountry} lang={lang} onClose={() => setDrawer(null)} />
+      {atlasMode ? (
+        <AtlasDrawer country={atlasCountry} lang={lang} onClose={() => setDrawer(null)} />
+      ) : (
+        <CountryDrawer country={drawerCountry} lang={lang} onClose={() => setDrawer(null)} clean={isolated} />
+      )}
     </div>
   );
 }
