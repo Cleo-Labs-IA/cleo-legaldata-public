@@ -46,9 +46,13 @@ interface Props {
   onSelect: (code: string) => void;
   lang: Lang;
   groupFilter: DomainGroup | null;
+  /** Atlas mode: one brand colour, no source-status legend. */
+  clean?: boolean;
+  /** Atlas mode: tooltip text for a country total. */
+  totalLabel?: (n: number) => string;
 }
 
-export default function MapView({ countries, selected, onSelect, lang, groupFilter }: Props) {
+export default function MapView({ countries, selected, onSelect, lang, groupFilter, clean = false, totalLabel }: Props) {
   const visible = useMemo(() => countries.filter((c) => c.lat !== null && c.lng !== null), [countries]);
   const target = useMemo(() => {
     const c = countries.find((x) => x.code === selected);
@@ -85,8 +89,8 @@ export default function MapView({ countries, selected, onSelect, lang, groupFilt
           const groupCount = groupFilter ? c.byGroup[groupFilter] || 0 : c.total;
           const dimmed = groupFilter !== null && groupCount === 0;
           if (dimmed) return null;
-          const radius = radiusFor(groupCount);
-          const fillColor = groupFilter ? "#0008cf" : STATUS_COLOR[status];
+          const radius = clean ? 3 + Math.log2(groupCount + 1) * 2.2 : radiusFor(groupCount);
+          const fillColor = groupFilter || clean ? "#0008cf" : STATUS_COLOR[status];
           const baseOpacity = isSelected ? 0.9 : groupFilter ? 0.65 : 0.55;
           return (
             <CircleMarker
@@ -110,7 +114,7 @@ export default function MapView({ countries, selected, onSelect, lang, groupFilt
                 <span className="ml-2 opacity-80">
                   {groupFilter
                     ? `${groupCount} ${STRINGS.group[groupFilter][lang].toLowerCase()}`
-                    : STRINGS.sourcesIn[lang](c.total)}
+                    : totalLabel ? totalLabel(c.total) : STRINGS.sourcesIn[lang](c.total)}
                 </span>
               </Tooltip>
             </CircleMarker>
@@ -118,7 +122,7 @@ export default function MapView({ countries, selected, onSelect, lang, groupFilt
         })}
         <FlyTo target={target} />
       </MapContainer>
-      <Legend lang={lang} />
+      {clean ? null : <Legend lang={lang} />}
     </div>
   );
 }

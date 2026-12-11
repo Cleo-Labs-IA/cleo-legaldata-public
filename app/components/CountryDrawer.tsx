@@ -12,9 +12,11 @@ interface Props {
   country: CountryStats | null;
   lang: Lang;
   onClose: () => void;
+  /** Atlas mode: sources listed without status, completion or blockers. */
+  clean?: boolean;
 }
 
-export default function CountryDrawer({ country, lang, onClose }: Props) {
+export default function CountryDrawer({ country, lang, onClose, clean = false }: Props) {
   const open = country !== null;
 
   useEffect(() => {
@@ -73,6 +75,12 @@ export default function CountryDrawer({ country, lang, onClose }: Props) {
         </header>
 
         <div className="border-b border-c-border bg-c-surface-2/40 px-6 py-4">
+          {clean ? (
+            <div className="grid grid-cols-3 gap-3">
+              <Stat label={STRINGS.totalSources[lang]} value={country.total.toString()} />
+            </div>
+          ) : (
+          <>
           <div className="grid grid-cols-3 gap-3">
             <Stat label={STRINGS.totalSources[lang]} value={country.total.toString()} />
             <Stat label={STRINGS.completion[lang]} value={`${completionPct}%`} />
@@ -88,6 +96,8 @@ export default function CountryDrawer({ country, lang, onClose }: Props) {
               style={{ width: `${completionPct}%` }}
             />
           </div>
+          </>
+          )}
           <div className="mt-3 flex flex-wrap gap-1.5">
             {(["legislation", "case_law", "doctrine", "parliamentary_proceedings"] as const).map((d) => {
               const n = country.byDataType[d];
@@ -119,7 +129,7 @@ export default function CountryDrawer({ country, lang, onClose }: Props) {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <h4 className="font-medium leading-tight">{s.name}</h4>
-                      <StatusBadge status={s.status} lang={lang} />
+                      {clean ? null : <StatusBadge status={s.status} lang={lang} />}
                     </div>
                     <code className="mt-0.5 block text-[11px] text-c-text-subtle">{s.id}</code>
                   </div>
@@ -148,7 +158,7 @@ export default function CountryDrawer({ country, lang, onClose }: Props) {
                     </span>
                   ))}
                 </div>
-                {s.notes ? (
+                {s.notes && !clean ? (
                   <details className="mt-2 text-xs text-c-text-muted">
                     <summary className="cursor-pointer text-c-text-subtle hover:text-c-text-muted">
                       {STRINGS.notesHeading[lang]}
@@ -156,7 +166,7 @@ export default function CountryDrawer({ country, lang, onClose }: Props) {
                     <p className="mt-1 whitespace-pre-wrap leading-relaxed">{s.notes}</p>
                   </details>
                 ) : null}
-                {s.blocked_reason ? (
+                {s.blocked_reason && !clean ? (
                   <div className="mt-2 rounded-md bg-c-warn-soft px-2 py-1 text-xs text-c-warn">
                     <span className="font-medium">{STRINGS.blockedReason[lang]}: </span>
                     {s.blocked_reason}
